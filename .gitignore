@@ -1,0 +1,16 @@
+venv/
+.env
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+logs/
+backups/
+.streamlit/secrets.toml
+
+# Deployment exclusions
+*.zip
+*.log
+.streamlit/secrets.toml
+
+.venv-deploy/
