@@ -10,6 +10,8 @@ from backend.intelligence import (
 import json
 from pathlib import Path
 
+BASE_DIR = Path(__file__).resolve().parent.parent
+
 app = FastAPI(
     title="GhostSignal API",
     description="Predictive Maintenance and Anomaly Detection",
@@ -18,7 +20,10 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:8501",
+        "http://127.0.0.1:8501",
+    ],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -147,8 +152,8 @@ async def analyze_uploaded_csv(file: UploadFile = File(...)):
 # GHOSTSIGNAL MACHINE INTELLIGENCE API
 # --------------------------------------------------
 
-BASELINE_PATH = Path("models/healthy_baseline.json")
-DATA_PATH = Path("data/CMAPSSData/train_FD001.txt")
+BASELINE_PATH = BASE_DIR / "models" / "healthy_baseline.json"
+DATA_PATH = BASE_DIR / "data" / "CMAPSSData" / "train_FD001.txt"
 
 
 @lru_cache(maxsize=1)

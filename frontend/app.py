@@ -1,153 +1,72 @@
-import streamlit as st
+from __future__ import annotations
+
+import io
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 import pandas as pd
-import requests
 import plotly.express as px
 import plotly.graph_objects as go
-from sklearn.metrics import (
-    accuracy_score, precision_score, recall_score,
-    f1_score, roc_auc_score, confusion_matrix
-)
+import streamlit as st
+from sklearn.metrics import confusion_matrix
 
-API = "http://127.0.0.1:8000"
+from backend.custom_inference import CustomCSVInference
+from backend.evaluation import evaluate_predictions
+from backend.inference import GhostSignalInference
+from backend.intelligence import analyze_sensor_behavior
+
+
+MODEL_DIR = ROOT / "models"
+BASELINE_PATH = MODEL_DIR / "healthy_baseline.json"
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_UPLOAD_ROWS = 100_000
 
 st.set_page_config(
-    page_title="GhostSignal | Intelligence",
+    page_title="GhostSignal | Equipment Intelligence",
     page_icon="◈",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
-st.markdown("""
-<style>
-.stApp {
-    background-color: #0b1220;
-    color: #e8eef8;
-}
-
-.stApp p,
-.stApp label,
-.stApp span,
-.stApp li,
-.stApp small,
-.stMarkdown,
-[data-testid="stCaptionContainer"] {
-    color: #cbd5e1;
-}
-
-h1, h2, h3, h4, h5 {
-    color: #f1f5f9 !important;
-}
-
-[data-testid="stSidebar"] {
-    background-color: #111c30;
-}
-
-[data-testid="stSidebar"] * {
-    color: #e2e8f0 !important;
-}
-
-[data-testid="stMetric"] {
-    background: #15243a;
-    padding: 18px;
-    border-radius: 12px;
-    border: 1px solid #263b58;
-}
-
-[data-testid="stMetricLabel"] p {
-    color: #a9bdd6 !important;
-}
-
-[data-testid="stMetricValue"] {
-    color: #ffffff !important;
-}
-
-[data-testid="stMetricDelta"] {
-    color: #6ee7b7 !important;
-}
-
-.stSelectbox label,
-.stRadio label,
-.stTextInput label {
-    color: #e2e8f0 !important;
-}
-
-.stSelectbox div[data-baseweb="select"] {
-    background-color: #17263d;
-    color: #f8fafc;
-}
-
-.stButton button {
-    background: #2563eb;
-    color: #ffffff;
-    border: none;
-    border-radius: 8px;
-}
-
-.stButton button:hover {
-    background: #1d4ed8;
-    color: #ffffff;
-    border: none;
-}
-
-[data-testid="stDataFrame"] {
-    border: 1px solid #334155;
-    border-radius: 8px;
-}
-
-hr {
-    border-color: #334155;
-}
-
-</style>
-
-<style>
-/* Consistent dark interface */
-.stApp {
-    background: #0b1220;
-    color: #e2e8f0;
-}
-
-/* Alerts */
-[data-testid="stAlert"] {
-    background: #172b43 !important;
-    border: 1px solid #35516f !important;
-}
-[data-testid="stAlert"] p,
-[data-testid="stAlert"] div {
-    color: #e2e8f0 !important;
-}
-
-/* Download buttons */
-div[data-testid="stDownloadButton"] button {
-    background: #2563eb !important;
-    color: #ffffff !important;
-    border: none !important;
-}
-div[data-testid="stDownloadButton"] button p {
-    color: #ffffff !important;
-}
-
-/* Other buttons */
-.stButton button {
-    color: #ffffff !important;
-}
-
-/* Tables */
-[data-testid="stDataFrame"] {
-    border: 1px solid #334155;
-    border-radius: 8px;
-}
-
-/* Sidebar */
-[data-testid="stSidebar"] {
-    background: #111c30;
-}
-[data-testid="stSidebar"] * {
-    color: #e2e8f0;
-}
-</style>
-
-""", unsafe_allow_html=True)
-
+st.markdown(
+    """
+    <style>
+    .stApp { background: #0b1220; color: #e8eef8; }
+    h1, h2, h3, h4 { color: #f1f5f9 !important; }
+    .stApp p, .stApp label, .stApp span, .stApp li,
+    [data-testid="stCaptionContainer"] { color: #cbd5e1; }
+    [data-testid="stSidebar"] { background: #111c30; }
+    [data-testid="stSidebar"] * { color: #e2e8f0; }
+    [data-testid="stMetric"] {
+        background: #15243a; padding: 16px; border-radius: 10px;
+        border: 1px solid #263b58;
+    }
+    [data-testid="stMetricLabel"] p { color: #a9bdd6 !important; }
+    [data-testid="stMetricValue"] { color: #fff !important; }
+    .stButton button, [data-testid="stDownloadButton"] button {
+        background: #2563eb; color: #fff; border: 0; border-radius: 8px;
+    }
+    [data-testid="stAlert"] { background: #172b43; }
+    [data-testid="stFileUploader"] {
+        background: #fff; color: #172033; border-radius: 10px;
+    }
+    [data-testid="stFileUploader"] * { color: #26364a; }
+    [data-baseweb="input"], [data-baseweb="select"] > div {
+        background: #fff; color: #172033;
+    }
+    [data-testid="stDataFrame"] {
+        border: 1px solid #334155; border-radius: 8px;
+    }
+    hr { border-color: #334155; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 def style_chart(fig):
@@ -156,19 +75,82 @@ def style_chart(fig):
         paper_bgcolor="#0b1220",
         plot_bgcolor="#111c30",
         font=dict(color="#e2e8f0"),
-        margin=dict(l=35, r=25, t=45, b=35)
+        margin=dict(l=35, r=25, t=45, b=35),
     )
     return fig
 
-@st.cache_data(ttl=60)
-def load_data():
-    response = requests.get(f"{API}/api/v1/dashboard", timeout=180)
-    response.raise_for_status()
-    return response.json()
 
+@st.cache_resource(show_spinner="Loading the GhostSignal model...")
+def get_inference_engine():
+    """Load model and scaler once per running app process."""
+    return GhostSignalInference()
+
+
+@st.cache_resource(show_spinner="Preparing CSV analysis...")
+def get_csv_analyzer():
+    return CustomCSVInference(engine=get_inference_engine())
+
+
+@st.cache_data(show_spinner=False)
+def get_model_config():
+    config_path = MODEL_DIR / "config.json"
+    with config_path.open("r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+@st.cache_data(show_spinner=False)
+def get_healthy_baseline():
+    if not BASELINE_PATH.exists():
+        raise FileNotFoundError("The healthy reference baseline is missing.")
+    with BASELINE_PATH.open("r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+@st.cache_data(show_spinner="Evaluating NASA C-MAPSS FD001 benchmark...")
+def get_fd001_benchmark():
+    """Benchmark results are generated only when the user opens that page."""
+    return get_inference_engine().evaluate_fd001()
+
+
+def read_uploaded_csv(uploaded_file):
+    raw = uploaded_file.getvalue()
+    if not raw:
+        raise ValueError("The uploaded CSV is empty.")
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise ValueError("Maximum upload size is 25 MB.")
+    try:
+        frame = pd.read_csv(io.BytesIO(raw))
+    except Exception as exc:
+        raise ValueError(f"Could not read the CSV: {exc}") from exc
+    if frame.empty:
+        raise ValueError("The uploaded CSV contains no data rows.")
+    if len(frame) > MAX_UPLOAD_ROWS:
+        raise ValueError(f"Maximum supported upload is {MAX_UPLOAD_ROWS:,} rows.")
+    return frame
+
+
+def show_empty_state(message, next_step=None):
+    st.info(message)
+    if next_step:
+        st.caption(next_step)
+
+
+def show_customer_disclaimer():
+    st.caption(
+        "Experimental decision-support output only. The model was trained on "
+        "NASA C-MAPSS FD001 data; uploaded sensor units and operating conditions "
+        "must be compatible. Results are not confirmed fault diagnoses, calibrated "
+        "failure probabilities, or safety-critical maintenance instructions."
+    )
+
+
+# Streamlit session state is isolated per browser session. Customer results are
+# deliberately kept in session memory only; they are not written to shared files.
+st.session_state.setdefault("customer_analysis", None)
+st.session_state.setdefault("forensics_analysis", None)
 
 st.sidebar.title("◈ GhostSignal")
-st.sidebar.caption("INDUSTRIAL EQUIPMENT INTELLIGENCE")
+st.sidebar.caption("EQUIPMENT INTELLIGENCE")
 page = st.sidebar.radio(
     "Navigation",
     [
@@ -177,449 +159,357 @@ page = st.sidebar.radio(
         "Sensor Forensics",
         "Equipment Health Analytics",
         "CSV Upload",
-        "Model Performance"
-    ]
+        "Model Performance",
+    ],
 )
-
 st.sidebar.divider()
-if st.sidebar.button("Refresh data", width="stretch"):
-    st.cache_data.clear()
+st.sidebar.caption("New workspace")
+st.sidebar.caption("Customer results are session-only and are cleared when the session ends.")
+if st.sidebar.button("Clear this session's results", use_container_width=True):
+    st.session_state["customer_analysis"] = None
+    st.session_state["forensics_analysis"] = None
     st.rerun()
 
-try:
-    data = load_data()
-    df = pd.DataFrame(data["results"])
+st.title("◈ GhostSignal")
+st.caption("INDUSTRIAL EQUIPMENT INTELLIGENCE")
+st.divider()
 
-    if df.empty:
-        st.error("No prediction data available.")
-        st.stop()
+customer = st.session_state.get("customer_analysis")
+customer_df = (
+    pd.DataFrame(customer["results"])
+    if customer and customer.get("results")
+    else pd.DataFrame()
+)
 
-    df["status"] = df["status"].astype(str)
-    df["engine_id"] = pd.to_numeric(df["engine_id"], errors="coerce")
-    df["anomaly_score"] = pd.to_numeric(df["anomaly_score"], errors="coerce")
-
-    st.title("◈ GhostSignal")
-    st.caption("INDUSTRIAL EQUIPMENT INTELLIGENCE")
-
-
-
-    if page == "Sensor Forensics":
-        st.subheader("Sensor Intelligence")
-        st.caption("Machine-specific behavioural analysis against a healthy baseline.")
-
-        try:
-            baseline_response = requests.get(
-                f"{API}/api/v1/intelligence/baseline", timeout=20
-            )
-            baseline_response.raise_for_status()
-            baseline = baseline_response.json()
-
-            a, b, c = st.columns(3)
-            a.metric("Baseline observations", f'{baseline["observations"]:,}')
-            b.metric("Monitored sensors", baseline["sensor_count"])
-            c.metric("Baseline status", baseline["status"].upper())
-
-            st.divider()
-            st.markdown("### Analyse equipment sensor behaviour")
-            st.info(
-                "Upload a CSV containing engine_id, cycle and all 15 trained "
-                "sensor columns. The analysis compares readings against the "
-                "healthy equipment reference baseline."
-            )
-
-            forensic_file = st.file_uploader(
-                "Upload sensor dataset",
-                type=["csv"],
-                key="forensic_upload"
-            )
-
-            if forensic_file is not None:
-                forensic_preview = pd.read_csv(forensic_file)
-                st.write(
-                    f'{len(forensic_preview):,} readings | '
-                    f'{len(forensic_preview.columns)} columns'
-                )
-                st.dataframe(forensic_preview.head(5), width="stretch")
-
-                if st.button("Run Sensor Forensics", type="primary"):
-                    with st.spinner("Analysing sensor behaviour..."):
-                        forensic_file.seek(0)
-                        response = requests.post(
-                            f"{API}/api/v1/intelligence/analyze",
-                            files={"file": (
-                                forensic_file.name,
-                                forensic_file.getvalue(),
-                                "text/csv"
-                            )},
-                            timeout=120
-                        )
-
-                    if response.status_code != 200:
-                        st.error(response.text)
-                    else:
-                        result = response.json()
-                        st.success("Sensor analysis completed.")
-
-                        x, y, z = st.columns(3)
-                        x.metric("Risk classification", result["risk_level"])
-                        y.metric(
-                            "Abnormal readings",
-                            result["abnormal_readings"]
-                        )
-                        z.metric(
-                            "Longest abnormal run",
-                            result["longest_abnormal_run"]
-                        )
-
-                        st.metric(
-                            "Overall sensor deviation",
-                            result["overall_deviation"]
-                        )
-
-                        sensor_df = pd.DataFrame(result["sensor_details"])
-
-                        st.markdown("### Sensor Forensics")
-                        fig = px.bar(
-                            sensor_df.head(15).sort_values("mean_deviation"),
-                            x="mean_deviation",
-                            y="sensor",
-                            orientation="h",
-                            title="Sensor deviation from healthy baseline",
-                            template="plotly_dark"
-                        )
-                        st.plotly_chart(style_chart(fig), width="stretch")
-
-                        st.markdown("### Sensor-level evidence")
-                        st.dataframe(
-                            sensor_df,
-                            width="stretch",
-                            hide_index=True
-                        )
-
-                        st.markdown("### Maintenance investigation priorities")
-                        for recommendation in result["investigation_recommendations"]:
-                            st.warning(recommendation)
-
-                        st.download_button(
-                            "Download Sensor Forensics Report",
-                            sensor_df.to_csv(index=False).encode("utf-8"),
-                            file_name="ghostsignal_sensor_forensics.csv",
-                            mime="text/csv"
-                        )
-
-                        st.caption(
-                            "This is baseline-deviation analysis, not a confirmed "
-                            "mechanical fault diagnosis. Investigate alerts before "
-                            "taking maintenance action."
-                        )
-
-        except Exception as exc:
-            st.error(f"Sensor intelligence connection failed: {exc}")
-
-    elif page == "CSV Upload":
-
-        st.subheader("Custom Equipment Data Analysis")
-        st.write(
-            "Upload your equipment sensor data for intelligent analysis."
+if page == "Dashboard":
+    st.subheader("Equipment Overview")
+    if customer_df.empty:
+        show_empty_state(
+            "No equipment data has been analysed in this session.",
+            "Go to CSV Upload to analyse a compatible equipment dataset. "
+            "The dashboard will populate only after a successful upload.",
         )
-
-        st.info(
-            "Required columns: engine_id, cycle, and all 15 trained sensor columns. "
-            "Each engine needs at least 30 observations. Sensor units and meanings "
-            "must be compatible with the training data."
-        )
-
-        uploaded = st.file_uploader("Upload equipment CSV", type=["csv"])
-
-        if uploaded is not None:
-            try:
-                preview = pd.read_csv(uploaded)
-                st.subheader("Dataset Preview")
-                st.write(f"Rows: {len(preview):,} | Columns: {len(preview.columns)}")
-                st.dataframe(preview.head(10), width="stretch")
-
-                if st.button("Analyse uploaded data", type="primary"):
-                    with st.spinner("Running GhostSignal inference..."):
-                        uploaded.seek(0)
-                        response = requests.post(
-                            f"{API}/api/v1/upload/analyze",
-                            files={"file": (
-                                uploaded.name,
-                                uploaded.getvalue(),
-                                "text/csv"
-                            )},
-                            timeout=300
-                        )
-
-                    if response.status_code != 200:
-                        st.error(response.json().get("detail", response.text))
-                    else:
-                        result = response.json()
-                        custom_df = pd.DataFrame(result["results"])
-
-                        st.success("Custom dataset analysis completed.")
-
-                        a, b, c, d = st.columns(4)
-                        a.metric("Engines", result["total_engines"])
-                        b.metric("Windows", result["total_windows"])
-                        c.metric("Anomalies", result["anomaly_count"])
-                        d.metric("Normal", result["normal_count"])
-
-                        st.subheader("Anomaly Score Distribution")
-                        fig = px.histogram(
-                            custom_df,
-                            x="anomaly_score",
-                            color="status",
-                            template="plotly_dark"
-                        )
-                        fig.add_vline(
-                            x=result["threshold"],
-                            line_dash="dash",
-                            annotation_text="Threshold"
-                        )
-                        st.plotly_chart(style_chart(fig), width="stretch")
-
-                        st.subheader("Uploaded Dataset Predictions")
-                        st.dataframe(
-                            custom_df.drop(columns=["top_sensors"]),
-                            width="stretch",
-                            hide_index=True
-                        )
-
-                        st.download_button(
-                            "Download custom prediction report",
-                            custom_df.drop(columns=["top_sensors"]).to_csv(
-                                index=False
-                            ).encode("utf-8"),
-                            file_name="ghostsignal_custom_predictions.csv",
-                            mime="text/csv"
-                        )
-
-                        st.warning(
-                            "Predictions are generated using the configured equipment model. "
-                            "They are experimental and are not validated for "
-                            "arbitrary industrial equipment."
-                        )
-
-            except Exception as exc:
-                st.error(f"Could not read CSV: {exc}")
-
-    elif page == "Dashboard":
-
-        st.subheader("System Overview")
-
+        st.markdown("#### Available capabilities")
+        a, b, c = st.columns(3)
+        a.markdown("**Equipment monitoring**\n\nReview analysed engines and anomaly trends.")
+        b.markdown("**Sensor forensics**\n\nCompare sensor readings with the configured reference baseline.")
+        c.markdown("**Health analytics**\n\nExplore experimental health indicators and anomaly scores.")
+    else:
+        total_engines = int(customer_df["engine_id"].nunique())
+        total_windows = len(customer_df)
+        anomalies = int((customer_df["predicted_label"] == 1).sum())
+        normal = total_windows - anomalies
         a, b, c, d = st.columns(4)
-        a.metric("Engines", data["total_engines"])
-        b.metric("Analysis Windows", f'{data["total_windows"]:,}')
-        c.metric("Anomalies", data["anomaly_count"])
-        d.metric("Normal Windows", data["normal_count"])
+        a.metric("Engines analysed", total_engines)
+        b.metric("Analysis windows", f"{total_windows:,}")
+        c.metric("Anomalous windows", anomalies)
+        d.metric("Normal windows", normal)
 
-        st.divider()
         left, right = st.columns(2)
-
         with left:
-            st.subheader("Anomaly Score Distribution")
-            fig = px.histogram(
-                df, x="anomaly_score", color="status",
-                nbins=40, template="plotly_dark"
-            )
+            st.markdown("#### Anomaly score distribution")
+            fig = px.histogram(customer_df, x="anomaly_score", color="status", nbins=35)
             fig.add_vline(
-                x=data["threshold"], line_dash="dash",
-                annotation_text="Detection threshold"
+                x=customer["threshold"],
+                line_dash="dash",
+                annotation_text="Model threshold",
             )
-            st.plotly_chart(style_chart(fig), width="stretch")
-
+            st.plotly_chart(style_chart(fig), use_container_width=True)
         with right:
-            st.subheader("Prediction Distribution")
-            counts = df["status"].value_counts().reset_index()
-            counts.columns = ["Status", "Windows"]
-            fig = px.pie(
-                counts, names="Status", values="Windows",
-                hole=.65, template="plotly_dark"
-            )
-            st.plotly_chart(style_chart(fig), width="stretch")
+            st.markdown("#### Prediction distribution")
+            counts = customer_df["status"].value_counts().rename_axis("Status").reset_index(name="Windows")
+            fig = px.pie(counts, names="Status", values="Windows", hole=0.62)
+            st.plotly_chart(style_chart(fig), use_container_width=True)
 
-        st.subheader("Recent Predictions")
-        st.dataframe(df.tail(20), width="stretch", hide_index=True)
+        st.markdown("#### Latest analysis windows")
+        st.dataframe(customer_df.tail(20), use_container_width=True, hide_index=True)
+        show_customer_disclaimer()
 
-    elif page == "Equipment Monitoring":
-        st.subheader("Individual Equipment Monitoring")
 
-        engines = sorted(df["engine_id"].dropna().unique())
-        selected = st.selectbox("Select engine", engines)
-        engine_df = df[df["engine_id"] == selected].sort_values("end_cycle")
-
-        if len(engine_df) == 1:
-            st.info("Only one analysis window is available for this engine. A historical trend cannot yet be established.")
-
-        row = engine_df.iloc[-1]
-        x, y, z = st.columns(3)
-        x.metric("Latest Status", row["status"])
-        y.metric("Latest Anomaly Score", f'{row["anomaly_score"]:.4f}')
-        z.metric("Analysis Windows", len(engine_df))
-
-        st.subheader("Anomaly Trend")
-        if "end_cycle" in engine_df and len(engine_df) > 1:
-            fig = px.line(
-                engine_df, x="end_cycle", y="anomaly_score",
-                markers=True, template="plotly_dark"
-            )
-            fig.add_hline(y=data["threshold"], line_dash="dash")
-            st.plotly_chart(style_chart(fig), width="stretch")
-
-        st.subheader("Engine Analysis Records")
-        st.dataframe(engine_df, width="stretch", hide_index=True)
-
-    elif page == "Equipment Health Analytics":
-        st.subheader("Remaining Useful Life Analysis")
-
-        if "remaining_useful_life" not in df.columns:
-            st.warning("RUL information is not available in the API response.")
-        else:
-            rul_df = df.dropna(subset=["remaining_useful_life"]).copy()
-
-            if rul_df.empty:
-                st.warning("No RUL records available.")
-            else:
-                st.metric("Windows with RUL labels", len(rul_df))
-
-                fig = px.scatter(
-                    rul_df,
-                    x="remaining_useful_life",
-                    y="anomaly_score",
-                    color="status",
-                    opacity=.65,
-                    template="plotly_dark",
-                    labels={
-                        "remaining_useful_life": "Remaining Useful Life (cycles)",
-                        "anomaly_score": "Anomaly Score"
-                    }
-                )
-                st.plotly_chart(style_chart(fig), width="stretch")
-
-                st.subheader("RUL Summary")
-                st.dataframe(
-                    rul_df["remaining_useful_life"].describe().to_frame(),
-                    width="stretch"
-                )
-
-    elif page == "Model Performance":
-        st.subheader("Model Evaluation")
-
-        if not {"actual_label", "predicted_label"}.issubset(df.columns):
-            st.warning("Actual and predicted labels are required.")
-        else:
-            valid = df.dropna(subset=["actual_label", "predicted_label"])
-            actual = valid["actual_label"].astype(int)
-            predicted = valid["predicted_label"].astype(int)
-
-            p, r, f, a = st.columns(4)
-            p.metric("Precision", f"{precision_score(actual, predicted, zero_division=0):.3f}")
-            r.metric("Recall", f"{recall_score(actual, predicted, zero_division=0):.3f}")
-            f.metric("F1 Score", f"{f1_score(actual, predicted, zero_division=0):.3f}")
-            a.metric("Accuracy", f"{accuracy_score(actual, predicted):.3f}")
-
-            st.subheader("Confusion Matrix")
-            matrix = confusion_matrix(actual, predicted, labels=[0, 1])
-            fig = px.imshow(
-                matrix, text_auto=True,
-                x=["Predicted Normal", "Predicted Anomaly"],
-                y=["Actual Normal", "Actual Anomaly"],
-                color_continuous_scale="Blues",
-                template="plotly_dark"
-            )
-            st.plotly_chart(style_chart(fig), width="stretch")
-
-            if actual.nunique() == 2 and "anomaly_score" in valid:
-                auc_value = roc_auc_score(actual, valid["anomaly_score"])
-                st.metric("ROC-AUC", f"{auc_value:.4f}")
-
-            st.warning(
-                "These metrics evaluate window-level labels on FD001. "
-                "They do not establish real-world industrial reliability."
-            )
-
-    st.divider()
-    st.caption(
-        "GhostSignal | Industrial Equipment Intelligence | "
-        "Health indicators are experimental, not calibrated failure probabilities."
+elif page == "CSV Upload":
+    st.subheader("Analyse Equipment Data")
+    st.write(
+        "Upload a CSV containing engine identifiers, cycle numbers, and the "
+        "15 sensor measurements expected by the current model."
     )
-
-    st.download_button(
-        "Download prediction report (CSV)",
-        df.to_csv(index=False).encode("utf-8"),
-        file_name="ghostsignal_predictions.csv",
-        mime="text/csv"
+    st.warning(
+        "Compatibility requirement: the current model and scaler were trained "
+        "on NASA C-MAPSS FD001. Sensor names alone are not sufficient; units, "
+        "measurement definitions, sampling cadence and operating conditions "
+        "must also be compatible. Do not use unrelated industrial data as if "
+        "the predictions were validated."
     )
+    with st.expander("Required CSV columns"):
+        st.code(
+            "engine_id, cycle, " + ", ".join(get_model_config()["active_sensors"]),
+            language="text",
+        )
+        st.write(
+            "Each engine requires at least 30 records. Engine IDs and cycle "
+            "numbers must be positive integers, with no duplicate or missing "
+            "cycle numbers within an engine."
+        )
 
-except requests.exceptions.RequestException:
-    st.error("Cannot connect to the FastAPI backend. Start the backend first.")
-except Exception as exc:
-    st.error(f"Dashboard error: {exc}")
+    uploaded = st.file_uploader(
+        "Choose equipment CSV",
+        type=["csv"],
+        key="customer_csv_upload",
+        help="Maximum file size: 25 MB.",
+    )
+    if uploaded is not None:
+        try:
+            preview = read_uploaded_csv(uploaded)
+            st.markdown("#### Dataset preview")
+            st.caption(f"{len(preview):,} rows · {len(preview.columns)} columns")
+            st.dataframe(preview.head(10), use_container_width=True, hide_index=True)
+            if st.button("Analyse uploaded equipment", type="primary"):
+                with st.spinner("Validating data and running model inference..."):
+                    result = get_csv_analyzer().analyze(preview)
+                    st.session_state["customer_analysis"] = result
+                st.success("Analysis completed. Your session dashboard has been updated.")
+                st.rerun()
+        except Exception as exc:
+            st.error(str(exc))
+
+    if customer:
+        st.divider()
+        st.markdown("#### Current session analysis")
+        result_df = pd.DataFrame(customer["results"])
+        a, b, c, d = st.columns(4)
+        a.metric("Engines", customer["total_engines"])
+        b.metric("Windows", customer["total_windows"])
+        c.metric("Anomalous", customer["anomaly_count"])
+        d.metric("Normal", customer["normal_count"])
+
+        fig = px.histogram(result_df, x="anomaly_score", color="status", nbins=35)
+        fig.add_vline(x=customer["threshold"], line_dash="dash", annotation_text="Threshold")
+        st.plotly_chart(style_chart(fig), use_container_width=True)
+        st.dataframe(
+            result_df.drop(columns=["top_sensors"], errors="ignore"),
+            use_container_width=True,
+            hide_index=True,
+        )
+        st.download_button(
+            "Download prediction results",
+            result_df.drop(columns=["top_sensors"], errors="ignore").to_csv(index=False).encode("utf-8"),
+            file_name="ghostsignal_prediction_results.csv",
+            mime="text/csv",
+        )
+        show_customer_disclaimer()
 
 
-st.markdown("""
-<style>
-/* GHOSTSIGNAL READABILITY FIX */
+elif page == "Equipment Monitoring":
+    st.subheader("Equipment Monitoring")
+    if customer_df.empty:
+        show_empty_state(
+            "No equipment is available yet.",
+            "Analyse a compatible CSV first. Equipment will appear here after a successful analysis.",
+        )
+    else:
+        engines = sorted(customer_df["engine_id"].dropna().unique().tolist())
+        selected_engine = st.selectbox("Select equipment ID", engines)
+        engine_df = customer_df[customer_df["engine_id"] == selected_engine].sort_values("end_cycle")
+        latest = engine_df.iloc[-1]
+        a, b, c = st.columns(3)
+        a.metric("Latest classification", latest["status"])
+        b.metric("Latest anomaly score", f'{latest["anomaly_score"]:.4f}')
+        c.metric("Analysis windows", len(engine_df))
+        if len(engine_df) > 1:
+            fig = px.line(engine_df, x="end_cycle", y="anomaly_score", markers=True)
+            fig.add_hline(y=customer["threshold"], line_dash="dash", annotation_text="Model threshold")
+            st.plotly_chart(style_chart(fig), use_container_width=True)
+        else:
+            st.info("Only one analysis window is available; a trend cannot yet be shown.")
+        st.dataframe(engine_df.drop(columns=["top_sensors"], errors="ignore"), use_container_width=True)
+        show_customer_disclaimer()
 
-/* Alerts and information boxes */
-[data-testid="stAlert"],
-[data-testid="stAlert"] *,
-.stAlert,
-.stAlert p {
-    color: #172033 !important;
-}
 
-/* File uploader */
-[data-testid="stFileUploader"] {
-    background-color: #ffffff !important;
-    color: #172033 !important;
-    border-radius: 10px !important;
-}
-[data-testid="stFileUploader"] *,
-[data-testid="stFileUploader"] button,
-[data-testid="stFileUploader"] small {
-    color: #26364a !important;
-}
-[data-testid="stFileUploader"] section {
-    background-color: #ffffff !important;
-}
+elif page == "Sensor Forensics":
+    st.subheader("Sensor Forensics")
+    st.write("Investigate sensor-level deviations against the configured healthy reference profile.")
+    try:
+        baseline = get_healthy_baseline()
+        a, b = st.columns(2)
+        a.metric("Reference observations", f'{baseline["observations"]:,}')
+        b.metric("Reference sensors", len(baseline["sensors"]))
+        st.caption(
+            "Reference profile provenance: NASA C-MAPSS FD001 training records "
+            "classified as healthy by the project's RUL threshold. This is not "
+            "a baseline learned from your equipment."
+        )
+    except Exception as exc:
+        st.error(f"Healthy reference profile could not be loaded: {exc}")
+        baseline = None
 
-/* Input fields */
-[data-baseweb="input"],
-[data-baseweb="textarea"],
-[data-baseweb="select"] > div {
-    background-color: #ffffff !important;
-    color: #172033 !important;
-}
-input, textarea {
-    color: #172033 !important;
-    -webkit-text-fill-color: #172033 !important;
-}
+    forensic_upload = st.file_uploader(
+        "Upload sensor readings for forensics",
+        type=["csv"],
+        key="forensics_csv_upload",
+    )
+    if forensic_upload is not None and baseline is not None:
+        try:
+            forensic_df = read_uploaded_csv(forensic_upload)
+            st.caption(f"{len(forensic_df):,} readings · {len(forensic_df.columns)} columns")
+            st.dataframe(forensic_df.head(8), use_container_width=True, hide_index=True)
+            if st.button("Run sensor forensics", type="primary"):
+                with st.spinner("Comparing readings with the reference profile..."):
+                    analysis = analyze_sensor_behavior(forensic_df, baseline)
+                    st.session_state["forensics_analysis"] = analysis
+                st.success("Sensor deviation analysis completed.")
+                st.rerun()
+        except Exception as exc:
+            st.error(str(exc))
 
-/* Dropdown menus */
-[role="listbox"],
-[role="option"],
-[role="option"] * {
-    color: #172033 !important;
-    background-color: #ffffff !important;
-}
+    forensic_result = st.session_state.get("forensics_analysis")
+    if forensic_result:
+        st.divider()
+        a, b, c = st.columns(3)
+        a.metric("Heuristic deviation category", forensic_result["risk_level"])
+        b.metric("Abnormal readings", forensic_result["abnormal_readings"])
+        c.metric("Longest abnormal run", forensic_result["longest_abnormal_run"])
+        st.metric("Mean maximum sensor deviation", forensic_result["overall_deviation"])
+        sensor_df = pd.DataFrame(forensic_result["sensor_details"])
+        fig = px.bar(
+            sensor_df.sort_values("mean_deviation").tail(15),
+            x="mean_deviation",
+            y="sensor",
+            orientation="h",
+            title="Sensor deviation from configured reference",
+        )
+        st.plotly_chart(style_chart(fig), use_container_width=True)
+        st.dataframe(sensor_df, use_container_width=True, hide_index=True)
+        st.markdown("#### Investigation prompts")
+        for item in forensic_result["investigation_recommendations"]:
+            st.warning(item)
+        st.download_button(
+            "Download sensor forensics report",
+            sensor_df.to_csv(index=False).encode("utf-8"),
+            file_name="ghostsignal_sensor_forensics.csv",
+            mime="text/csv",
+        )
+        st.caption(
+            "Deviation categories are heuristic and do not identify a confirmed "
+            "mechanical fault. Reference compatibility must be established before "
+            "interpreting the results."
+        )
 
-/* Tables and dataframes */
-[data-testid="stDataFrame"] *,
-[data-testid="stTable"] * {
-    color: #26364a !important;
-}
 
-/* Warning, success and error messages */
-[data-testid="stAlert"] p,
-[data-testid="stAlert"] div {
-    opacity: 1 !important;
-}
+elif page == "Equipment Health Analytics":
+    st.subheader("Equipment Health Analytics")
+    if customer_df.empty:
+        show_empty_state(
+            "No health analysis is available yet.",
+            "Upload and analyse compatible equipment data to populate health indicators and anomaly trends.",
+        )
+    else:
+        st.warning(
+            "The health indicator is a mathematical transformation of reconstruction "
+            "error. It is not calibrated remaining useful life, a failure probability, "
+            "or a certified equipment-health measurement."
+        )
+        a, b = st.columns(2)
+        a.metric("Engines analysed", customer["total_engines"])
+        b.metric("Analysis windows", customer["total_windows"])
+        if "health_indicator" in customer_df.columns:
+            fig = px.scatter(
+                customer_df,
+                x="end_cycle",
+                y="health_indicator",
+                color="status",
+                hover_data=["engine_id", "anomaly_score"],
+                title="Experimental health indicator by cycle",
+            )
+            st.plotly_chart(style_chart(fig), use_container_width=True)
+        per_engine = (
+            customer_df.groupby("engine_id")
+            .agg(
+                windows=("anomaly_score", "count"),
+                mean_anomaly_score=("anomaly_score", "mean"),
+                latest_anomaly_score=("anomaly_score", "last"),
+                latest_health_indicator=("health_indicator", "last"),
+            )
+            .reset_index()
+        )
+        st.dataframe(per_engine, use_container_width=True, hide_index=True)
 
-/* Keep normal dashboard text readable */
-.stMarkdown, .stCaption {
-    opacity: 1;
-}
-</style>
-""", unsafe_allow_html=True)
+
+elif page == "Model Performance":
+    st.subheader("Model Performance")
+    st.write(
+        "This page reports a separate benchmark evaluation on NASA C-MAPSS FD001. "
+        "Benchmark records are not customer equipment records and do not populate "
+        "the customer dashboard."
+    )
+    st.warning(
+        "Benchmark results are experimental and do not demonstrate reliability "
+        "on arbitrary industrial machinery."
+    )
+    if st.button("Run FD001 benchmark evaluation", type="primary"):
+        try:
+            with st.spinner("Running benchmark inference..."):
+                benchmark = get_fd001_benchmark()
+            benchmark_df = pd.DataFrame(benchmark["results"])
+            metrics = evaluate_predictions(
+                benchmark_df["actual_label"].astype(int).to_numpy(),
+                benchmark_df["predicted_label"].astype(int).to_numpy(),
+                benchmark_df["anomaly_score"].astype(float).to_numpy(),
+            )
+            st.session_state["fd001_benchmark_metrics"] = metrics
+            st.session_state["fd001_benchmark_summary"] = {
+                "engines": benchmark["total_engines"],
+                "windows": benchmark["total_windows"],
+                "threshold": benchmark["threshold"],
+                "anomalies": benchmark["anomaly_count"],
+            }
+            st.session_state["fd001_benchmark_frame"] = benchmark_df
+        except Exception as exc:
+            st.error(f"Benchmark evaluation failed: {exc}")
+
+    metrics = st.session_state.get("fd001_benchmark_metrics")
+    if metrics:
+        summary = st.session_state["fd001_benchmark_summary"]
+        st.caption(
+            f"NASA C-MAPSS FD001 · {summary['engines']} test engines · "
+            f"{summary['windows']:,} windows · threshold {summary['threshold']:.4f}"
+        )
+        p, r, f, a = st.columns(4)
+        p.metric("Precision", f"{metrics['precision']:.3f}")
+        r.metric("Recall", f"{metrics['recall']:.3f}")
+        f.metric("F1 score", f"{metrics['f1_score']:.3f}")
+        a.metric("Accuracy", f"{metrics['accuracy']:.3f}")
+        if metrics["roc_auc"] is not None:
+            st.metric("ROC-AUC", f"{metrics['roc_auc']:.4f}")
+        matrix = [
+            [metrics["true_negatives"], metrics["false_positives"]],
+            [metrics["false_negatives"], metrics["true_positives"]],
+        ]
+        fig = px.imshow(
+            matrix,
+            text_auto=True,
+            x=["Predicted normal", "Predicted anomaly"],
+            y=["Actual normal", "Actual anomaly"],
+            color_continuous_scale="Blues",
+            title="FD001 confusion matrix",
+        )
+        st.plotly_chart(style_chart(fig), use_container_width=True)
+        st.caption(
+            f"False-positive rate: {metrics['false_positive_rate']:.4f} · "
+            f"False-negative rate: {metrics['false_negative_rate']:.4f}"
+        )
+        st.download_button(
+            "Download FD001 benchmark results",
+            st.session_state["fd001_benchmark_frame"].to_csv(index=False).encode("utf-8"),
+            file_name="ghostsignal_fd001_benchmark.csv",
+            mime="text/csv",
+        )
+    else:
+        show_empty_state(
+            "Benchmark evaluation has not been run in this session.",
+            "Select 'Run FD001 benchmark evaluation' to calculate technical model metrics.",
+        )
+
+st.divider()
+st.caption(
+    "GhostSignal · Experimental equipment-intelligence prototype · "
+    "Customer uploads are held in the current browser session only and are not persisted."
+)

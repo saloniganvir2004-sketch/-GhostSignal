@@ -6,8 +6,9 @@ from backend.inference import GhostSignalInference
 
 class CustomCSVInference:
 
-    def __init__(self):
-        self.engine = GhostSignalInference()
+    def __init__(self, engine=None):
+        # Allow Streamlit to inject its process-cached model instance.
+        self.engine = engine or GhostSignalInference()
         self.config = self.engine.config
         self.sensors = self.config["active_sensors"]
         self.window_size = self.config["window_size"]
@@ -37,11 +38,25 @@ class CustomCSVInference:
         if (df["cycle"] <= 0).any():
             raise ValueError("Cycle values must be positive.")
 
+        if (df["engine_id"] <= 0).any():
+            raise ValueError("Engine IDs must be positive.")
+
+        for column in ("engine_id", "cycle"):
+            if not np.equal(df[column].to_numpy(), np.floor(df[column].to_numpy())).all():
+                raise ValueError(f"{column} values must be whole numbers.")
+
         if df.duplicated(["engine_id", "cycle"]).any():
             raise ValueError("Duplicate engine_id and cycle combinations found.")
 
-        if (df["engine_id"] <= 0).any():
-            raise ValueError("Engine IDs must be positive.")
+        # The model was trained on ordered, consecutive cycle windows. Do not
+        # silently join observations across gaps and present them as contiguous.
+        for engine_id, group in df.groupby("engine_id", sort=False):
+            ordered_cycles = np.sort(group["cycle"].to_numpy(dtype=np.int64))
+            if len(ordered_cycles) > 1 and not np.all(np.diff(ordered_cycles) == 1):
+                raise ValueError(
+                    f"Engine {int(engine_id)} has missing or non-consecutive cycle numbers. "
+                    "Provide continuous cycle records for each engine."
+                )
 
         scaler = self.engine.loader.scaler
         df[self.sensors] = scaler.transform(df[self.sensors])
