@@ -9,6 +9,18 @@
 
 GhostSignal is an experimental equipment-sensor analysis application built around a sequence reconstruction model and sensor-baseline deviation analysis.
 
+## Screenshots
+
+### Dashboard
+![GhostSignal dashboard](assets/screenshots/dashboard.png)
+
+### Sensor Upload
+![Sensor upload and analysis](assets/screenshots/sensor-upload.png)
+
+### Anomaly Detection
+![Anomaly detection analysis](assets/screenshots/anomaly-detection.png)
+
+
 ## Project Creator & Ownership
 
 **Created and developed by Saloni Ganvir**
