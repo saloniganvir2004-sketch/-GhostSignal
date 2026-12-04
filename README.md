@@ -10,17 +10,6 @@ Project: GhostSignal — Predictive Equipment Maintenance and Anomaly Detection.
 
 GhostSignal is an independently developed AI/ML engineering project. The project design, implementation, model integration, and deployment workflow are documented in this repository.
 
-## Deploy free with Streamlit Community Cloud
-
-1. Push this repository to GitHub.
-2. Open https://share.streamlit.io/ and connect your GitHub account.
-3. Select this repository and branch.
-4. Set the main file path to `frontend/app.py`.
-5. Select **Python 3.12** in the deployment advanced settings.
-6. Deploy. Streamlit installs the dependencies from the root `requirements.txt`.
-
-The deployment uses CPU-only PyTorch. The model, scaler, threshold, configuration and healthy reference profile are included under `models/`.
-
 ## Run locally
 
 Python 3.12 is recommended.
