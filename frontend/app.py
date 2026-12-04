@@ -513,3 +513,5 @@ st.caption(
     "GhostSignal · Experimental equipment-intelligence prototype · "
     "Customer uploads are held in the current browser session only and are not persisted."
 )
+
+st.markdown("<div style='text-align:center; color:gray; font-size:0.78rem; padding:1rem 0;'>Developed by Saloni Ganvir · GhostSignal</div>", unsafe_allow_html=True)

@@ -2,6 +2,14 @@
 
 GhostSignal is an experimental equipment-sensor analysis application built around a sequence reconstruction model and sensor-baseline deviation analysis.
 
+## Project Creator & Ownership
+
+**Created and developed by Saloni Ganvir**
+GitHub: [saloniganvir2004-sketch](https://github.com/saloniganvir2004-sketch)
+Project: GhostSignal — Predictive Equipment Maintenance and Anomaly Detection.
+
+GhostSignal is an independently developed AI/ML engineering project. The project design, implementation, model integration, and deployment workflow are documented in this repository.
+
 ## Deploy free with Streamlit Community Cloud
 
 1. Push this repository to GitHub.
