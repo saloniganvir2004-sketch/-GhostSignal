@@ -1,0 +1,9 @@
+services:
+  ghostsignal:
+    build: .
+    container_name: ghostsignal
+    ports:
+      - "8501:8501"
+    restart: unless-stopped
+    environment:
+      PYTHONUNBUFFERED: "1"
